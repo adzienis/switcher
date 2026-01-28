@@ -1,0 +1,9 @@
+[project]
+name = "magic-keyboard-switcher"
+version = "0.1.0"
+description = "Easily switch your Magic Keyboard between multiple Macs"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "click>=8.3.1",
+]
