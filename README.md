@@ -10,7 +10,9 @@ When sharing a Magic Keyboard between two Macs, you typically need to:
 3. Turn the keyboard back on
 4. Reconnect it to the second Mac
 
-This script automates the entire process!
+**Even worse**: Magic Keyboards aggressively try to auto-reconnect to the last Mac, making switching frustrating!
+
+This script automates the entire process and provides strategies to handle auto-reconnection.
 
 ## Installation
 
@@ -96,16 +98,44 @@ uv run python main.py connect work-keyboard
 #### Disconnect from a device
 
 ```bash
+# Normal disconnect (device may auto-reconnect)
 uv run python main.py disconnect work-keyboard
+
+# Force unpair (prevents auto-reconnect)
+uv run python main.py disconnect work-keyboard --force
+```
+
+**Important**: Magic Keyboards automatically try to reconnect. Use `--force` to unpair completely.
+
+#### Pair a device
+
+After unpairing, you'll need to pair the device again:
+
+```bash
+uv run python main.py pair work-keyboard
+```
+
+#### Release a device for another Mac
+
+Unpair the device so it can connect to another Mac:
+
+```bash
+uv run python main.py release work-keyboard
 ```
 
 #### Switch between devices
 
 ```bash
+# Normal switch (device may auto-reconnect to first Mac)
 uv run python main.py switch current-device new-device
+
+# Force switch (unpairs from first Mac, recommended for Magic Keyboards)
+uv run python main.py switch current-device new-device --force
 ```
 
 This disconnects from the first device and connects to the second in one command.
+
+**Recommended for Magic Keyboards**: Use `--force` to unpair from the source device, preventing auto-reconnection.
 
 ### Remove a profile
 
@@ -115,32 +145,112 @@ uv run python main.py remove work-keyboard
 
 ## Quick Start Example
 
-1. **Set up your devices:**
+### For Magic Keyboards (Recommended Approach)
 
+Magic Keyboards aggressively auto-reconnect. Here's the workflow:
+
+**First Time Setup on Mac 1:**
 ```bash
-# Add your work Mac's keyboard
-uv run python main.py add work
-# Select your Magic Keyboard from the list
+# Add the keyboard profile (select from list)
+uv run python main.py add mac1
 
-# Add your personal Mac's keyboard  
-uv run python main.py add personal
-# Select the same keyboard
+# Keyboard should already be paired via System Settings
+uv run python main.py connect mac1
 ```
 
-2. **Switch between Macs:**
+**Switching to Mac 2:**
+```bash
+# On Mac 1: Release the keyboard (unpairs it)
+uv run python main.py release mac1
+
+# On Mac 2: Add profile and pair manually
+uv run python main.py add mac2
+uv run python main.py pair mac2
+# This opens System Settings - manually connect the keyboard
+```
+
+**Switching back to Mac 1:**
+```bash
+# On Mac 2: Release the keyboard
+uv run python main.py release mac2
+
+# On Mac 1: Pair it again (manually via System Settings)
+uv run python main.py pair mac1
+```
+
+**Note**: Magic Keyboards require manual pairing through System Settings. The `pair` command will open System Settings for you and guide you through the process.
+
+### For Other Bluetooth Devices
+
+If your device doesn't auto-reconnect aggressively:
 
 ```bash
-# On your work Mac, when switching to personal Mac
-uv run python main.py disconnect work
+# Add your work Mac's device
+uv run python main.py add work
+# Select your device from the list
 
-# On your personal Mac
+# Add your personal Mac's device  
+uv run python main.py add personal
+# Select the same device
+
+# Switch between Macs
+uv run python main.py disconnect work
 uv run python main.py connect personal
 ```
 
-Or use the switch command:
+## Understanding Auto-Reconnection
+
+**The Issue**: Magic Keyboards (and some other Apple devices) automatically try to reconnect to the last paired Mac. Even after disconnecting, they will keep trying to reconnect within seconds.
+
+**Why This Happens**: This is a macOS Bluetooth feature designed for convenience - your keyboard should "just work" when you open your Mac. However, it becomes a problem when sharing between multiple Macs.
+
+**The Solution**: We provide two strategies:
+
+1. **Normal Disconnect** (`disconnect`): Disconnects the device, but it remains paired and may auto-reconnect
+   - Good for: Quick, temporary disconnections
+   - Bad for: Switching between Macs (device will try to reconnect)
+
+2. **Force Unpair** (`disconnect --force` or `release`): Completely unpairs the device
+   - Good for: Switching between Macs, preventing auto-reconnect
+   - Bad for: Requires re-pairing next time you use it
+   - **Recommended for Magic Keyboards**
+
+### Recommended Workflows
+
+#### Workflow 1: Daily Switcher (Best for Magic Keyboards)
+
+If you switch frequently between two Macs:
 
 ```bash
-uv run python main.py switch work personal
+# On Mac 1 (when done working):
+uv run python main.py release mac1
+
+# On Mac 2 (when starting work):
+uv run python main.py pair mac2
+```
+
+#### Workflow 2: Occasional Switch
+
+If you rarely switch:
+
+```bash
+# On current Mac:
+uv run python main.py disconnect current --force
+
+# On new Mac:
+uv run python main.py pair new
+```
+
+#### Workflow 3: Using Switch Command
+
+The switch command combines disconnect + connect:
+
+```bash
+# Without force (device may reconnect to first Mac)
+uv run python main.py switch mac1 mac2
+
+# With force (recommended - unpairs from first Mac)
+uv run python main.py switch mac1 mac2 --force
 ```
 
 ## Configuration
@@ -175,16 +285,28 @@ Example configuration:
 
 ## Troubleshooting
 
-**Device not connecting?**
+**Pairing fails or times out?**
+- Magic Keyboards cannot be paired programmatically via `blueutil`
+- Use the manual pairing method: `uv run python main.py pair [alias]`
+- This opens System Settings where you can pair manually
+- Alternatively, pair directly: System Settings > Bluetooth > Connect
+
+**Device not connecting after pairing?**
 - Make sure the device is turned on
-- Try disconnecting first: `uv run python main.py disconnect [alias]`
-- Check if the device is paired: `uv run python main.py list-devices`
+- Try: `uv run python main.py connect [alias]`
+- Check if paired: `uv run python main.py list-devices`
+
+**Keyboard keeps reconnecting to the wrong Mac?**
+- This is the auto-reconnect issue
+- Solution: Use `release` on the current Mac before switching
+- `uv run python main.py release [alias]` completely unpairs the device
 
 **blueutil not found?**
 - Install it: `brew install blueutil`
 
 **Permission issues?**
 - macOS may require Bluetooth permissions for Terminal/your shell
+- Go to System Settings > Privacy & Security > Bluetooth
 
 ## Credits
 
