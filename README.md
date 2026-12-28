@@ -38,6 +38,17 @@ cd magic_keyboard_switcher
 uv sync
 ```
 
+### Optional: Enable Accessibility for Fully Automated Pairing
+
+For completely hands-free pairing (no manual clicking required):
+
+1. Open System Settings > Privacy & Security > Accessibility
+2. Click the "+" button
+3. Add your terminal app (Terminal.app, iTerm.app, etc.)
+4. Grant permission
+
+This allows the script to automatically click "Connect" on macOS Bluetooth pairing dialogs.
+
 ## Usage
 
 ### Run the script
@@ -145,17 +156,24 @@ uv run python main.py remove work-keyboard
 
 ## Quick Start Example
 
-### For Magic Keyboards (Recommended Approach)
+### For Magic Keyboards (Recommended - Fully Automated!)
 
-Magic Keyboards aggressively auto-reconnect. Here's the workflow:
+Magic Keyboards aggressively auto-reconnect, but we can work around this with automatic re-pairing:
 
-**First Time Setup on Mac 1:**
+**First Time Setup:**
+
+1. Grant Accessibility permissions (optional, for fully automatic pairing):
+   - System Settings > Privacy & Security > Accessibility
+   - Add Terminal (or iTerm/your terminal app)
+   - This allows the script to automatically click "Connect" on the pairing dialog
+
+2. Add keyboard profile:
 ```bash
-# Add the keyboard profile (select from list)
+# On Mac 1
 uv run python main.py add mac1
 
-# Keyboard should already be paired via System Settings
-uv run python main.py connect mac1
+# If not already paired, pair it
+uv run python main.py pair mac1 --auto-accept
 ```
 
 **Switching to Mac 2:**
@@ -163,10 +181,9 @@ uv run python main.py connect mac1
 # On Mac 1: Release the keyboard (unpairs it)
 uv run python main.py release mac1
 
-# On Mac 2: Add profile and pair manually
-uv run python main.py add mac2
-uv run python main.py pair mac2
-# This opens System Settings - manually connect the keyboard
+# On Mac 2: Automatically pair and connect
+uv run python main.py add mac2          # First time only
+uv run python main.py pair mac2 --auto-accept  # Fully automated!
 ```
 
 **Switching back to Mac 1:**
@@ -174,11 +191,16 @@ uv run python main.py pair mac2
 # On Mac 2: Release the keyboard
 uv run python main.py release mac2
 
-# On Mac 1: Pair it again (manually via System Settings)
-uv run python main.py pair mac1
+# On Mac 1: Automatically pair and connect
+uv run python main.py pair mac1 --auto-accept
 ```
 
-**Note**: Magic Keyboards require manual pairing through System Settings. The `pair` command will open System Settings for you and guide you through the process.
+**Without Accessibility permissions:**
+- Omit `--auto-accept` flag
+- You'll need to manually click "Connect" when the dialog appears
+- Still much faster than the manual process!
+
+**The secret**: Using `blueutil --connect` on an unpaired device automatically triggers pairing, and `--auto-accept` automatically clicks the connection dialog!
 
 ### For Other Bluetooth Devices
 
@@ -285,14 +307,23 @@ Example configuration:
 
 ## Troubleshooting
 
-**Pairing fails or times out?**
-- Magic Keyboards cannot be paired programmatically via `blueutil`
-- Use the manual pairing method: `uv run python main.py pair [alias]`
-- This opens System Settings where you can pair manually
-- Alternatively, pair directly: System Settings > Bluetooth > Connect
+**Connection dialog appears?**
+- You'll see "Connection request from: [device address]"
+- Click "Connect" to approve, or use `--auto-accept` flag
+- To avoid clicking: Grant Accessibility permissions (see Installation)
+
+**Auto-accept not working?**
+- Check Accessibility permissions: System Settings > Privacy & Security > Accessibility
+- Make sure your terminal app is in the list and enabled
+- Try restarting your terminal after granting permissions
+
+**Pairing fails?**
+- Make sure the keyboard is turned on and in range
+- Try moving the keyboard closer to your Mac
+- If automatic pairing fails, use manual mode: `uv run python main.py pair [alias] --manual`
+- Check if another Mac is still connected to the keyboard
 
 **Device not connecting after pairing?**
-- Make sure the device is turned on
 - Try: `uv run python main.py connect [alias]`
 - Check if paired: `uv run python main.py list-devices`
 

@@ -134,6 +134,83 @@ class BluetoothManager:
         except subprocess.CalledProcessError as e:
             click.echo(f"Error pairing device: {e}", err=True)
             return False
+    
+    @staticmethod
+    def auto_accept_dialog():
+        """Use AppleScript to automatically accept Bluetooth connection dialog
+        
+        Requires Accessibility permissions for Terminal/iTerm.
+        Returns True if dialog was found and clicked, False otherwise.
+        """
+        applescript = '''
+        tell application "System Events"
+            repeat 40 times
+                try
+                    -- Check for UserNotificationCenter (notification dialogs)
+                    if exists process "UserNotificationCenter" then
+                        tell process "UserNotificationCenter"
+                            if exists window 1 then
+                                try
+                                    click button "Connect" of window 1
+                                    return true
+                                end try
+                            end if
+                        end tell
+                    end if
+                    
+                    -- Check for SystemUIServer alerts
+                    tell process "SystemUIServer"
+                        if exists window 1 then
+                            try
+                                click button "Connect" of window 1
+                                return true
+                            end try
+                        end if
+                    end tell
+                    
+                    -- Check for ControlCenter
+                    if exists process "ControlCenter" then
+                        tell process "ControlCenter"
+                            if exists window 1 then
+                                try
+                                    click button "Connect" of window 1
+                                    return true
+                                end try
+                            end if
+                        end tell
+                    end if
+                    
+                    -- Check for NotificationCenter
+                    if exists process "NotificationCenter" then
+                        tell process "NotificationCenter"
+                            if exists window 1 then
+                                try
+                                    click button "Connect" of window 1
+                                    return true
+                                end try
+                            end if
+                        end tell
+                    end if
+                    
+                on error errMsg
+                    -- Continue on error
+                end try
+                delay 0.3
+            end repeat
+            return false
+        end tell
+        '''
+        
+        try:
+            result = subprocess.run(
+                ["osascript", "-e", applescript],
+                capture_output=True,
+                text=True,
+                timeout=15
+            )
+            return result.returncode == 0 and "true" in result.stdout
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+            return False
 
 
 class ConfigManager:
@@ -329,12 +406,15 @@ def disconnect(alias, force):
 
 @cli.command()
 @click.argument('alias')
-@click.option('--auto', '-a', is_flag=True, help='Try automatic pairing (may not work for Magic Keyboards)')
-def pair(alias, auto):
-    """Guide user to pair with a saved device
+@click.option('--manual', '-m', is_flag=True, help='Open System Settings for manual pairing')
+@click.option('--auto-accept', '-a', is_flag=True, help='Automatically accept connection dialog (requires Accessibility permissions)')
+def pair(alias, manual, auto_accept):
+    """Pair with a saved device (after unpairing)
     
-    For Magic Keyboards, automatic pairing doesn't work reliably.
-    This command will open System Settings for manual pairing.
+    This command uses automatic pairing by attempting to connect.
+    For Magic Keyboards, this works if the keyboard is turned on and in range.
+    
+    Use --auto-accept to automatically click the connection dialog (requires Accessibility).
     """
     device_info = ConfigManager.get_device(alias)
     
@@ -345,50 +425,74 @@ def pair(alias, auto):
     address = device_info['address']
     name = device_info['name']
     
-    if auto:
-        click.echo(f"Attempting automatic pairing with {name}...")
-        click.echo("Make sure the device is in pairing mode (turned on and ready).")
-        click.echo("Note: This may not work for Magic Keyboards.\n")
-        
-        if BluetoothManager.pair_device(address):
-            click.echo(f"✓ Paired with {name}")
-            # Try to connect after pairing
-            click.echo(f"Connecting to {name}...")
-            if BluetoothManager.connect_device(address):
-                click.echo(f"✓ Connected to {name}")
-            else:
-                click.echo(f"⚠ Paired but failed to connect. Try 'connect {alias}'")
-        else:
-            click.echo(f"✗ Automatic pairing failed.")
-            click.echo(f"Please pair manually through System Settings (run without --auto)")
-    else:
-        # Manual pairing instructions
-        click.echo(f"To pair with {name}:")
+    if manual:
+        # Manual pairing through System Settings
+        click.echo(f"Opening System Settings to pair with {name} manually...")
         click.echo()
-        click.echo("1. Turn on your Magic Keyboard")
-        click.echo("2. Opening System Settings > Bluetooth...")
+        click.echo("Steps:")
+        click.echo("1. Turn on your device")
+        click.echo("2. Look for it in the Bluetooth settings")
+        click.echo("3. Click 'Connect'")
         click.echo()
         
-        # Open System Settings to Bluetooth
         import subprocess
         subprocess.run(["open", "x-apple.systempreferences:com.apple.BluetoothSettings"])
         
-        click.echo("3. Look for your device in the list and click 'Connect'")
-        click.echo(f"   Device name: {name}")
-        click.echo(f"   Device address: {address}")
-        click.echo()
-        click.echo("4. Once connected, you can use this script to manage it!")
+        click.echo(f"Device: {name}")
+        click.echo(f"Address: {address}")
         click.echo()
         click.echo("Press Enter when pairing is complete...")
         input()
         
         # Check if device is now connected
-        if subprocess.run(["blueutil", "--is-connected", address], capture_output=True).returncode == 0:
-            result = subprocess.run(["blueutil", "--is-connected", address], capture_output=True, text=True)
-            if result.stdout.strip() == "1":
-                click.echo(f"✓ {name} is now connected!")
-            else:
-                click.echo(f"⚠ Device paired but not connected. Try 'connect {alias}'")
+        result = subprocess.run(["blueutil", "--is-connected", address], capture_output=True, text=True)
+        if result.stdout.strip() == "1":
+            click.echo(f"✓ {name} is now connected!")
+        else:
+            click.echo(f"⚠ Device may be paired but not connected. Try 'connect {alias}'")
+    else:
+        # Automatic pairing via connect
+        click.echo(f"Pairing and connecting to {name}...")
+        click.echo("Make sure the device is turned on and in range.")
+        
+        if auto_accept:
+            click.echo("Auto-accept is enabled - will automatically click connection dialog.")
+            click.echo("Note: Check Console.app for 'osascript' logs if this doesn't work.")
+            click.echo()
+            
+            # Start auto-accept in background thread
+            import threading
+            import time
+            
+            auto_accept_result = [False]  # Use list to allow modification in thread
+            
+            def run_auto_accept():
+                auto_accept_result[0] = BluetoothManager.auto_accept_dialog()
+            
+            auto_accept_thread = threading.Thread(target=run_auto_accept)
+            auto_accept_thread.daemon = True
+            auto_accept_thread.start()
+            
+            # Small delay to let the thread start
+            time.sleep(0.5)
+        else:
+            click.echo("You may see a connection request dialog - click 'Connect' to approve.")
+            click.echo("(Use --auto-accept to automatically approve next time)")
+            click.echo()
+        
+        # Using --connect automatically pairs if not already paired
+        if BluetoothManager.connect_device(address):
+            click.echo(f"✓ Successfully paired and connected to {name}")
+        else:
+            click.echo(f"✗ Failed to pair/connect to {name}")
+            click.echo()
+            click.echo("Troubleshooting:")
+            click.echo("  • Make sure the device is turned on")
+            click.echo("  • Move the device closer to this Mac")
+            click.echo("  • Try manual pairing: 'pair {alias} --manual'")
+            click.echo("  • Check if another Mac is connected to it")
+            if not auto_accept:
+                click.echo("  • Use --auto-accept to automatically accept the connection dialog")
 
 
 @cli.command()
